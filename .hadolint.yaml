@@ -1,0 +1,6 @@
+# Solo los avisos de nivel "warning" o superior hacen fallar el pipeline.
+failure-threshold: warning
+ignored:
+  # DL3018 pide fijar la versión de cada paquete de apk. Alpine borra las versiones viejas de su
+  # repositorio, así que fijarlas rompería la construcción en cada parche de seguridad.
+  - DL3018

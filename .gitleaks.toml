@@ -1,0 +1,10 @@
+[extend]
+useDefault = true
+
+# .env.example trae textos como "cambiar-por-un-secreto-...": son instrucciones, no claves reales.
+# Se exigen las dos condiciones, así que una clave de verdad en .env.example sí se detecta.
+[[allowlists]]
+description = "Valores de ejemplo de .env.example"
+condition = "AND"
+paths = ['''^\.env\.example$''']
+regexes = ['''^cambiar-por-[a-z0-9-]+$''']
