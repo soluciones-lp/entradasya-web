@@ -1,4 +1,4 @@
-// Funciones por servicio. Cada una corresponde a una ruta pública de los contratos (../../contratos/).
+// Funciones por servicio. Cada una corresponde a una ruta pública de los contratos (https://github.com/soluciones-lp/eventos/blob/main/contratos/).
 import { request } from './client.js';
 
 // ---- auth (contratos/auth.md) ----

@@ -7,7 +7,7 @@
 | **Puerto en desarrollo** | 5173 |
 | **En el servidor** | Archivos estáticos servidos por Nginx desde `/var/www/entradasya` |
 | **Datos que guarda** | Ninguno. Solo el JWT en `localStorage` |
-| **Contratos** | Las rutas públicas de **todos** los servicios: [contratos/](../../contratos/) |
+| **Contratos** | Las rutas públicas de **todos** los servicios: [contratos/](https://github.com/soluciones-lp/eventos/blob/main/contratos/) |
 
 Es la interfaz única para los tres tipos de usuario.
 
@@ -57,7 +57,7 @@ sudo mkdir -p /var/www/entradasya
 sudo cp -r dist/* /var/www/entradasya/
 ```
 
-Nginx sirve esos archivos y reenvía `/api/...` a los servicios. Ver [infra/nginx/entradasya.conf](../../infra/nginx/entradasya.conf). La regla `try_files ... /index.html` es necesaria para que rutas como `/mis-entradas` funcionen al recargar la página.
+Nginx sirve esos archivos y reenvía `/api/...` a los servicios. Ver [infra/nginx/entradasya.conf](https://github.com/soluciones-lp/eventos/blob/main/infra/nginx/entradasya.conf). La regla `try_files ... /index.html` es necesaria para que rutas como `/mis-entradas` funcionen al recargar la página.
 
 ⚠️ Las variables `VITE_*` se fijan **en el momento del build**. Si cambias `.env`, tienes que volver a ejecutar `npm run build`.
 

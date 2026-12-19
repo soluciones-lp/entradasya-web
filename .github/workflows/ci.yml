@@ -1,0 +1,59 @@
+# Pipeline de web: cada push a la rama develop verifica el código, construye la imagen,
+# la prueba y guarda los artifacts (se descargan en la pestaña Actions, dentro de cada ejecución).
+name: CI web
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:   # botón "Run workflow" en la pestaña Actions
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true   # un push nuevo reemplaza al que sigue en curso
+
+env:
+  IMAGEN: entradasya-web:${{ github.sha }}
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Construir la imagen
+        run: docker build -t "$IMAGEN" .
+
+      - name: Probar que el contenedor responde
+        run: |
+          docker run -d --name prueba -p 8080:80 "$IMAGEN"
+          curl -sS --fail --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8080/ -o /dev/null \
+            || { echo "El contenedor no respondió"; docker logs prueba; exit 1; }
+
+      - name: Preparar los artifacts
+        run: |
+          mkdir -p artifacts/paquete
+          docker cp prueba:/usr/share/nginx/html/. artifacts/paquete/
+          docker save "$IMAGEN" | gzip > artifacts/web-imagen.tar.gz
+
+      # Artifact 1: la web compilada
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-paquete
+          path: artifacts/paquete
+          if-no-files-found: error
+          retention-days: 7
+
+      # Artifact 2: la imagen Docker. Para usarla: docker load -i web-imagen.tar.gz
+      # Dura 1 día porque pesa más y el espacio de artifacts de GitHub es limitado.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-imagen
+          path: artifacts/web-imagen.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
