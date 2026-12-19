@@ -1,5 +1,5 @@
 # Pipeline de web: cada push a la rama develop pasa los scanners de seguridad, verifica el código,
-# construye la imagen, la prueba y guarda los artifacts (se descargan en la pestaña Actions, dentro de cada ejecución).
+# construye la imagen, la prueba, la publica firmada en GHCR y guarda los artifacts (se descargan en la pestaña Actions, dentro de cada ejecución).
 name: CI web
 
 on:
@@ -123,3 +123,58 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
+
+  # ---------- 3. Publicar en GitHub Packages (GHCR) y firmar la misma imagen que se probó ----------
+  publicar:
+    needs: ci
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Solo este trabajo puede publicar (packages) y pedir la identidad con la que se firma (id-token)
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      REGISTRO: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8
+        with:
+          name: web-imagen
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab   # v4.1.4
+
+      - name: Publicar la imagen
+        id: publicar
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker load -i web-imagen.tar.gz
+          docker tag "$IMAGEN" "$REGISTRO:$GITHUB_SHA"
+          docker push "$REGISTRO:$GITHUB_SHA"
+          digest=$(docker buildx imagetools inspect "$REGISTRO:$GITHUB_SHA" --format '{{.Manifest.Digest}}')
+          echo "imagen=$REGISTRO@$digest" >> "$GITHUB_OUTPUT"
+
+      # Firma sin claves: la identidad es este pipeline. Queda un registro público en Sigstore
+      # con el nombre del repositorio y del pipeline (no con el código).
+      # Se firma el digest y no la etiqueta, porque una etiqueta puede pasar a apuntar a otra imagen.
+      - name: Firmar con Cosign
+        env:
+          FIRMADA: ${{ steps.publicar.outputs.imagen }}
+        run: cosign sign --yes "$FIRMADA"
+
+      - name: Verificar la firma
+        env:
+          FIRMADA: ${{ steps.publicar.outputs.imagen }}
+        run: |
+          cosign verify "$FIRMADA" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" > /dev/null
+          echo "Imagen firmada: $FIRMADA" >> "$GITHUB_STEP_SUMMARY"
+
+      # La etiqueta "develop" se mueve al final: siempre apunta a una imagen ya firmada
+      - name: Actualizar la etiqueta develop
+        run: |
+          docker tag "$REGISTRO:$GITHUB_SHA" "$REGISTRO:develop"
+          docker push "$REGISTRO:develop"

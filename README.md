@@ -90,3 +90,14 @@ src/
 - [ ] La cámara del portero solo funciona en `https` o en `localhost`. En el servidor por `http://<ip>` queda la opción de escribir el código. Evaluar si se configura https.
 - [ ] El pipeline de despliegue: build y copia a `/var/www/entradasya` en cada cambio de la rama principal (criterio de aceptación 4).
 - [ ] La bitácora de problemas.
+
+## Imagen firmada
+
+Cada push a `develop` que pasa los scanners y las pruebas publica `ghcr.io/soluciones-lp/entradasya-web:develop`, firmada con [Cosign](https://docs.sigstore.dev/). Para comprobar que la creó este pipeline y que nadie la cambió:
+
+```bash
+docker login ghcr.io     # usuario de GitHub y un token (classic) con permiso read:packages
+cosign verify ghcr.io/soluciones-lp/entradasya-web:develop \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity https://github.com/soluciones-lp/entradasya-web/.github/workflows/ci.yml@refs/heads/develop
+```
