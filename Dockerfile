@@ -20,6 +20,8 @@ RUN npm run build
 # ---- Etapa 2: servir ----
 # alpine-slim: Nginx sin módulos extra (njs, perl, geoip...) que no usamos
 FROM nginx:1.30-alpine-slim
+# apk upgrade: instala los parches de seguridad publicados después de la imagen base
+RUN apk upgrade --no-cache
 COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 80
