@@ -1,5 +1,5 @@
 # Pipeline de web: cada push a la rama develop pasa los scanners de seguridad, verifica el código,
-# construye la imagen, la prueba, la publica firmada en GHCR y guarda los artifacts (se descargan en la pestaña Actions, dentro de cada ejecución).
+# construye la imagen, la prueba, la publica firmada en GHCR, la despliega en AWS y guarda los artifacts (se descargan en la pestaña Actions, dentro de cada ejecución).
 name: CI web
 
 on:
@@ -130,6 +130,8 @@ jobs:
       contents: read
       packages: write
       id-token: write
+    outputs:
+      imagen: ${{ steps.publicar.outputs.imagen }}
     env:
       REGISTRO: ghcr.io/${{ github.repository }}
     steps:
@@ -173,3 +175,53 @@ jobs:
         run: |
           docker tag "$REGISTRO:$GITHUB_SHA" "$REGISTRO:develop"
           docker push "$REGISTRO:develop"
+
+  # ---------- 4. Desplegar en AWS la imagen recién firmada. Si el clúster está apagado, no hace nada ----------
+  desplegar:
+    needs: publicar
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      id-token: write   # demuestra a AWS que es este pipeline; no hay claves de AWS guardadas
+    env:
+      SERVICIO: web
+      CLUSTER: entradasya
+      NUEVA: ${{ needs.publicar.outputs.imagen }}
+    steps:
+      # AWS solo acepta este rol desde la rama develop de los 8 repositorios (ver infra/kubernetes/aws en "eventos")
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739   # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_ROL }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+
+      - name: Comprobar si el clúster está encendido
+        id: cluster
+        run: |
+          if estado=$(aws eks describe-cluster --name "$CLUSTER" --query cluster.status --output text 2>&1); then
+            echo "Estado del clúster: $estado"
+          elif grep -q ResourceNotFoundException <<< "$estado"; then
+            estado=APAGADO
+          else
+            echo "::error::No se pudo consultar el clúster"; echo "$estado"; exit 1
+          fi
+          if [ "$estado" != ACTIVE ]; then
+            echo "::notice::El clúster de AWS no está encendido: la imagen queda publicada, sin desplegar"
+          fi
+          echo "estado=$estado" >> "$GITHUB_OUTPUT"
+
+      - name: Desplegar (si falla, vuelve a la versión anterior)
+        if: steps.cluster.outputs.estado == 'ACTIVE'
+        run: |
+          aws eks update-kubeconfig --name "$CLUSTER" --alias aws > /dev/null
+          k() { kubectl -n entradasya "$@"; }
+          anterior=$(k get deployment "$SERVICIO" -o jsonpath='{.spec.template.spec.containers[0].image}')
+          k set image "deployment/$SERVICIO" "$SERVICIO=$NUEVA"
+          if k rollout status "deployment/$SERVICIO" --timeout=180s; then
+            echo "Desplegado en AWS: $NUEVA" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::La versión nueva no arrancó. Se vuelve a la anterior: $anterior"
+            k set image "deployment/$SERVICIO" "$SERVICIO=$anterior"
+            k rollout status "deployment/$SERVICIO" --timeout=180s
+            exit 1
+          fi
